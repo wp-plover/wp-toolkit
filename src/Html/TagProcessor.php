@@ -96,6 +96,61 @@ class TagProcessor {
 	}
 
 	/**
+	 * Prepend HTML before the first child element corresponding to the specified bookmark.
+	 * 
+	 * @param string|Tag $bookmark
+	 * @param string $html
+	 * @return bool
+	 */
+	public function prepend_html_to_element( $bookmark, string $html ): bool {
+		if ( $bookmark instanceof Tag ) {
+			$bookmark = $bookmark->get_bookmark();
+		}
+
+		if ( ! is_string( $bookmark ) ) {
+			return false;
+		}
+
+		try {
+			if ( ! $this->processor->seek( $bookmark ) ) {
+				return false;
+			}
+		} catch ( \Throwable $e ) {
+			return false;
+		}
+
+		$tag_name = $this->processor->get_tag();
+		if ( ! $tag_name || $this->processor->is_tag_closer() ) {
+			return false;
+		}
+
+		$tag_upper = strtoupper( $tag_name );
+
+		// Void element has no child elements, so nothing can be added inside it.
+		if ( in_array( $tag_upper, self::VOID_ELEMENTS, true ) ) {
+			return false;
+		}
+
+		// Get the span of the opening tag
+		$span = $this->processor->get_span();
+		if ( false === $span ) {
+			return false;
+		}
+
+		$insert_pos = $span->start + $span->length;
+
+		$full_html = $this->processor->get_updated_html();
+
+		$new_html = substr( $full_html, 0, $insert_pos )
+				. $html
+				. substr( $full_html, $insert_pos );
+
+		$this->reset( $new_html );
+
+		return true;
+	}
+
+	/**
 	 * Append HTML before the closing tag of the element corresponding to the specified bookmark.
 	 * 
 	 * @param string|Tag $bookmark

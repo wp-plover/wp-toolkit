@@ -324,4 +324,17 @@ class Tag {
 
 		return $this->owner->append_html_to_element( $this->bookmark, $html );
 	}
+
+	/**
+	 * Insert HTML into the header of the current element.
+	 *
+	 * @param string $html
+	 * @return bool
+	 */
+	public function prepend_html( string $html ): bool {
+		if ( ! $this->owner ) {
+			return false;
+		}
+		return $this->owner->prepend_html_to_element( $this->bookmark, $html );
+	}
 }
