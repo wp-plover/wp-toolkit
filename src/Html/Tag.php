@@ -22,6 +22,16 @@ class Tag {
 	private $bookmark;
 
 	/**
+	 * Void HTML elements that do not have closing tags.
+	 *
+	 * @var string[]
+	 */
+	private const VOID_ELEMENTS = array(
+		'AREA', 'BASE', 'BR', 'COL', 'EMBED', 'HR', 'IMG', 'INPUT',
+		'LINK', 'META', 'PARAM', 'SOURCE', 'TRACK', 'WBR',
+	);
+
+	/**
 	 * @param \WP_HTML_Tag_Processor $processor
 	 * @param string                $bookmark
 	 */
@@ -202,5 +212,59 @@ class Tag {
 		}
 
 		return is_array( $classnames ) ? array_values( $classnames ) : array();
+	}
+
+	/**
+	 * Iterate over direct child elements and invoke callback for each.
+	 *
+	 * @param callable(Tag): void $callback
+	 */
+	public function each_child( callable $callback ): void {
+		$this->seek();
+
+		$root_tag = $this->processor->get_tag();
+		if ( ! $root_tag ) {
+			return;
+		}
+
+		// Current element is at depth 0; direct children are at depth 1.
+		$depth = 0;
+
+		while ( $this->processor->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+			$tag_name   = $this->processor->get_tag();
+			$is_closer  = $this->processor->is_tag_closer();
+
+			if ( ! $tag_name ) {
+				continue;
+			}
+
+			if ( $is_closer ) {
+				if ( 0 === $depth && $tag_name === $root_tag ) {
+					// Reached the closing tag of current element; stop scanning.
+					break;
+				}
+				$depth = max( 0, $depth - 1 );
+				continue;
+			}
+
+			// Opening tag: depth before incrementing tells us its nesting level.
+			if ( 0 === $depth ) {
+				$child_bookmark = '__plover_child_' . uniqid( '', true );
+				$this->processor->set_bookmark( $child_bookmark );
+
+				$child_tag = new self( $this->processor, $child_bookmark );
+				$callback( $child_tag );
+
+				// Return to child position and release temporary bookmark.
+				$this->processor->seek( $child_bookmark );
+				$this->processor->release_bookmark( $child_bookmark );
+			}
+
+			if ( ! in_array( $tag_name, self::VOID_ELEMENTS, true ) ) {
+				$depth++;
+			}
+		}
+
+		$this->seek();
 	}
 }
