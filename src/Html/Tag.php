@@ -215,6 +215,43 @@ class Tag {
 	}
 
 	/**
+	 * Get the plain text content of the current element
+	 * 
+	 * @return string
+	 */
+	public function get_text_content(): string {
+		$this->seek();
+
+		$root_tag = $this->processor->get_tag();
+		if ( ! $root_tag ) {
+			return '';
+		}
+
+		$text = '';
+		$depth = 0;
+
+		while ( $this->processor->next_token() ) {
+			$token_type = $this->processor->get_token_type();
+			 if ( '#tag' === $token_type && $this->processor->get_tag() === $root_tag ) {
+				if ( $this->processor->is_tag_closer() ) {
+					if ( 0 === $depth ) break;
+					$depth--;
+				} else {
+					$depth++;
+				}
+			}
+
+			if ( '#text' === $token_type ) {
+				$text .= $this->processor->get_modifiable_text();
+			}
+		}
+
+		$this->seek();
+
+		return trim( html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+	}
+
+	/**
 	 * Iterate over direct child elements and invoke callback for each.
 	 *
 	 * @param callable(Tag): void $callback
