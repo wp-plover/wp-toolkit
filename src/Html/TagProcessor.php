@@ -10,7 +10,7 @@ namespace Plover\Toolkit\Html;
 class TagProcessor {
 
 	/**
-	 * @var \WP_HTML_Tag_Processor
+	 * @var RawTagProcessor
 	 */
 	private $processor;
 
@@ -25,10 +25,20 @@ class TagProcessor {
 	private $active_bookmarks = array();
 
 	/**
+	 * Void HTML elements that do not have closing tags.
+	 *
+	 * @var string[]
+	 */
+	public const VOID_ELEMENTS = array(
+		'AREA', 'BASE', 'BR', 'COL', 'EMBED', 'HR', 'IMG', 'INPUT',
+		'LINK', 'META', 'PARAM', 'SOURCE', 'TRACK', 'WBR',
+	);
+
+	/**
 	 * @param string $raw
 	 */
 	public function __construct( $raw ) {
-		$this->processor = new \WP_HTML_Tag_Processor( (string) $raw );
+		$this->processor = new RawTagProcessor( (string) $raw );
 	}
 
 	/**
@@ -86,6 +96,89 @@ class TagProcessor {
 	}
 
 	/**
+	 * Append HTML before the closing tag of the element corresponding to the specified bookmark.
+	 * 
+	 * @param string|Tag $bookmark
+	 * @param string $html
+	 * @return bool
+	 */
+	public function append_html_to_element( $bookmark, string $html ): bool {
+		if ( $bookmark instanceof Tag ) {
+			$bookmark = $bookmark->get_bookmark();
+		}
+
+		if ( ! is_string( $bookmark ) ) {
+			return false;
+		}
+	
+		try {
+			if ( ! $this->processor->seek( $bookmark ) ) {
+				return false;
+			}
+		} catch ( \Throwable $e ) {
+			return false;
+		}
+
+		$tag_name = $this->processor->get_tag();
+		if ( ! $tag_name || $this->processor->is_tag_closer() ) {
+			return false;
+		}
+
+		$tag_upper = strtoupper( $tag_name );
+
+		// Void element has no closing tag, so nothing can be added inside it.
+		if ( in_array( $tag_upper, self::VOID_ELEMENTS, true ) ) {
+			return false;
+		}
+
+		// Retrieve the HTML containing all the applied changes,
+		// and then make the insertions based on that.
+		$full_html = $this->processor->get_updated_html();
+
+		// Find the closer tag
+		$depth       = 1;
+		$closing_pos = null;
+
+		while ( $this->processor->next_token() ) {
+			if ( '#tag' !== $this->processor->get_token_type() ) {
+				continue;
+			}
+
+			if ( $this->processor->get_tag() !== $tag_upper ) {
+				continue;
+			}
+
+			if ( $this->processor->is_tag_closer() ) {
+				$depth--;
+				if ( 0 === $depth ) {
+					$span = $this->processor->get_span();
+					if ( false === $span ) {
+						return false;
+					}
+					$closing_pos = $span->start;
+					break;
+				}
+			} else {
+				$depth++;
+			}
+		}
+
+		if ( null === $closing_pos ) {
+			return false;
+		}
+
+		// Insert HTML before the start of the closing tag
+		$new_html = substr( $full_html, 0, $closing_pos )
+				. $html
+				. substr( $full_html, $closing_pos );
+
+		// Rebuild the processor based on the new HTML and clean up old bookmarks
+		$this->reset( $new_html );
+
+		return true;
+	}
+
+	/**
 	 * @return string
 	 */
 	public function save_html(): string {
@@ -98,6 +191,21 @@ class TagProcessor {
 	}
 
 	/**
+	 * Rebuild the processor based on the new HTML.
+	 * 
+	 * @param string $html
+	 * @return void
+	 */
+	private function reset( string $html ): void {
+		foreach ( $this->active_bookmarks as $bookmark ) {
+			$this->release_bookmark_safe( $bookmark );
+		}
+		$this->active_bookmarks = array();
+		$this->bookmark_counter = 0;
+		$this->processor        = new RawTagProcessor( $html );
+	}
+
+	/**
 	 * Create a Tag bound to a new bookmark at the current cursor.
 	 *
 	 * @return Tag
@@ -107,21 +215,14 @@ class TagProcessor {
 		$this->processor->set_bookmark( $bookmark );
 		$this->active_bookmarks[] = $bookmark;
 
-		return new Tag( $this->processor, $bookmark );
+		return new Tag( $this->processor, $bookmark, $this );
 	}
 
 	/**
 	 * Rebuild processor from current HTML so cursor returns to start; invalidates prior bookmarks.
 	 */
 	private function reset_cursor(): void {
-		$html = $this->processor->get_updated_html();
-
-		foreach ( $this->active_bookmarks as $bookmark ) {
-			$this->release_bookmark_safe( $bookmark );
-		}
-		$this->active_bookmarks = array();
-
-		$this->processor = new \WP_HTML_Tag_Processor( $html );
+		$this->reset( $this->processor->get_updated_html() );
 	}
 
 	/**

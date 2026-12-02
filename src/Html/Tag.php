@@ -12,9 +12,14 @@ use Plover\Toolkit\StyleEngine;
 class Tag {
 
 	/**
-	 * @var \WP_HTML_Tag_Processor
+	 * @var RawTagProcessor
 	 */
 	private $processor;
+
+	/**
+	 * @var TagProcessor
+	 */
+	private $owner;
 
 	/**
 	 * @var string
@@ -22,22 +27,13 @@ class Tag {
 	private $bookmark;
 
 	/**
-	 * Void HTML elements that do not have closing tags.
-	 *
-	 * @var string[]
-	 */
-	private const VOID_ELEMENTS = array(
-		'AREA', 'BASE', 'BR', 'COL', 'EMBED', 'HR', 'IMG', 'INPUT',
-		'LINK', 'META', 'PARAM', 'SOURCE', 'TRACK', 'WBR',
-	);
-
-	/**
-	 * @param \WP_HTML_Tag_Processor $processor
+	 * @param RawTagProcessor $processor
 	 * @param string                $bookmark
 	 */
-	public function __construct( \WP_HTML_Tag_Processor $processor, string $bookmark ) {
+	public function __construct( RawTagProcessor $processor, string $bookmark, TagProcessor $owner ) {
 		$this->processor = $processor;
 		$this->bookmark  = $bookmark;
+		$this->owner = $owner;
 	}
 
 	/**
@@ -45,6 +41,15 @@ class Tag {
 	 */
 	private function seek(): void {
 		$this->processor->seek( $this->bookmark );
+	}
+
+	/**
+	 * Get current tag's bookmark
+	 * 
+	 * @return string
+	 */
+	public function get_bookmark() {
+		return $this->bookmark;
 	}
 
 	/**
@@ -289,7 +294,7 @@ class Tag {
 				$child_bookmark = '__plover_child_' . uniqid( '', true );
 				$this->processor->set_bookmark( $child_bookmark );
 
-				$child_tag = new self( $this->processor, $child_bookmark );
+				$child_tag = new self( $this->processor, $child_bookmark, $this->owner );
 				$callback( $child_tag );
 
 				// Return to child position and release temporary bookmark.
@@ -297,11 +302,26 @@ class Tag {
 				$this->processor->release_bookmark( $child_bookmark );
 			}
 
-			if ( ! in_array( $tag_name, self::VOID_ELEMENTS, true ) ) {
+			if ( ! in_array( $tag_name, TagProcessor::VOID_ELEMENTS, true ) ) {
 				$depth++;
 			}
 		}
 
 		$this->seek();
+	}
+
+	/**
+	 * Append raw HTML right before the closing tag of the current element.
+	 *
+	 * @param string $html
+	 * 
+	 * @return bool
+	 */
+	public function append_html( string $html ): bool {
+		if ( ! $this->owner ) {
+			return false;
+		}
+
+		return $this->owner->append_html_to_element( $this->bookmark, $html );
 	}
 }
