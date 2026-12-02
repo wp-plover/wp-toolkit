@@ -92,7 +92,18 @@ class Document {
 	 * @return string
 	 */
 	public function save_html() {
-		return $this->dom->saveHTML();
+		$html = $this->dom->saveHTML();
+
+		$processor = new \WP_HTML_Tag_Processor( $html );
+        while ( $processor->next_tag() ) {
+            foreach ( $processor->get_attribute_names_with_values() as $name => $value ) {
+                if ( is_string( $value ) ) {
+                    $processor->set_attribute( $name, $value );
+                }
+            }
+        }
+
+        return $processor->get_updated_html();
 	}
 
 	/**
