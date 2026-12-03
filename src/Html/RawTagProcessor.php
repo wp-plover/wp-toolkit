@@ -12,7 +12,7 @@ class RawTagProcessor extends \WP_HTML_Tag_Processor {
      *
      * @return \WP_HTML_Span|false
      */
-    public function get_span(): \WP_HTML_Span|false {
+    public function get_span() {
         // Use a temporary bookmark to mark your current location
         $bookmark = '__plover_span_' . uniqid( '', true );
         $this->set_bookmark( $bookmark );
